@@ -46,9 +46,38 @@ typedef struct
   uint8_t destination[4];
 } Ipv4Header;
 
+typedef struct
+{
+  uint16_t source_port;
+  uint16_t destination_port;
+  uint32_t sequence;
+  uint32_t acknowledgment;
+  uint8_t header_length;
+  uint8_t flags;
+  uint16_t window;
+  uint16_t checksum;
+  uint16_t urgent_pointer;
+} TcpHeader;
+
+typedef struct
+{
+  uint16_t source_port;
+  uint16_t destination_port;
+  uint16_t length;
+  uint16_t checksum;
+} UdpHeader;
+
 HeaderParseResult parse_ethernet_header(const uint8_t *data, size_t length, EthernetHeader *header);
 HeaderParseResult parse_arp_header(const uint8_t *data, size_t length, ArpHeader *header);
 HeaderParseResult parse_ipv4_header(const uint8_t *data, size_t length, Ipv4Header *header);
+HeaderParseResult parse_tcp_header(const uint8_t *data, size_t length, TcpHeader *header);
+HeaderParseResult parse_udp_header(const uint8_t *data, size_t captured_length,
+                                  size_t ipv4_payload_length, UdpHeader *header);
 uint16_t internet_checksum(const uint8_t *data, size_t length);
+int ipv4_transport_checksum_valid(const uint8_t source[4], const uint8_t destination[4],
+                                  uint8_t protocol, const uint8_t *segment, size_t length);
+int format_ipv4_address(const uint8_t address[4], char *buffer, size_t buffer_length);
+int format_mac_address(const uint8_t address[6], char *buffer, size_t buffer_length);
+int format_tcp_flags(uint8_t flags, char *buffer, size_t buffer_length);
 
 #endif
