@@ -215,6 +215,26 @@ void test_arp_header_parser_checks_ipv4_ethernet_format(void)
                         parse_arp_header(malformed, sizeof(malformed), &header));
 }
 
+void test_arp_header_parser_rejects_each_invalid_format_field(void)
+{
+  const uint8_t valid[] = {
+    0x00, 0x01, 0x08, 0x00, 0x06, 0x04, 0x00, 0x01,
+    0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 192, 168, 1, 2,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 192, 168, 1, 1
+  };
+  const size_t invalid_offsets[] = {1, 3, 4, 5};
+  const uint8_t invalid_values[] = {0, 1, 5, 5};
+  ArpHeader header;
+  for (size_t i = 0; i < sizeof(invalid_offsets) / sizeof(invalid_offsets[0]); i++)
+  {
+    uint8_t bytes[sizeof(valid)];
+    memcpy(bytes, valid, sizeof(valid));
+    bytes[invalid_offsets[i]] = invalid_values[i];
+    TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID,
+                          parse_arp_header(bytes, sizeof(bytes), &header));
+  }
+}
+
 void test_ipv4_header_parser_checks_header_lengths(void)
 {
   uint8_t bytes[] = {
@@ -250,11 +270,44 @@ void test_ipv4_header_parser_checks_header_lengths(void)
                         parse_ipv4_header(bytes, sizeof(bytes), &header));
 }
 
+void test_ipv4_header_parser_rejects_each_malformed_header_case(void)
+{
+  const uint8_t valid[] = {
+    0x45, 0, 0, 20, 0, 0, 0, 0, 64, 17, 0, 0,
+    10, 0, 0, 1, 10, 0, 0, 2
+  };
+  Ipv4Header header;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_TOO_SHORT, parse_ipv4_header(valid, 19, &header));
+
+  uint8_t bytes[sizeof(valid)];
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[0] = 0x65;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID, parse_ipv4_header(bytes, sizeof(bytes), &header));
+
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[0] = 0x44;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID, parse_ipv4_header(bytes, sizeof(bytes), &header));
+
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[0] = 0x46;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID, parse_ipv4_header(bytes, sizeof(bytes), &header));
+
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[2] = 0;
+  bytes[3] = 19;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID, parse_ipv4_header(bytes, sizeof(bytes), &header));
+}
+
 void test_internet_checksum_handles_odd_length(void)
 {
   const uint8_t bytes[] = {0x00, 0x01, 0xf2, 0x03, 0xf4, 0xf5, 0xf6};
   TEST_ASSERT_EQUAL_HEX16(0x2304, internet_checksum(bytes, sizeof(bytes)));
   TEST_ASSERT_EQUAL_HEX16(0xffff, internet_checksum(NULL, 0));
+
+  const uint8_t multiple_carries[] = {
+    0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff
+  };
+  TEST_ASSERT_EQUAL_HEX16(0, internet_checksum(multiple_carries, sizeof(multiple_carries)));
 }
 
 void test_tcp_header_parser_checks_data_offset(void)
@@ -286,6 +339,23 @@ void test_tcp_header_parser_checks_data_offset(void)
                         parse_tcp_header(bytes, 20, &header));
 }
 
+void test_tcp_header_parser_rejects_each_malformed_header_case(void)
+{
+  uint8_t valid[24] = {0};
+  valid[12] = 0x50;
+  TcpHeader header;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_TOO_SHORT, parse_tcp_header(valid, 19, &header));
+
+  uint8_t bytes[sizeof(valid)];
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[12] = 0x40;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID, parse_tcp_header(bytes, sizeof(bytes), &header));
+
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[12] = 0x60;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID, parse_tcp_header(bytes, 20, &header));
+}
+
 void test_udp_header_parser_checks_lengths(void)
 {
   const uint8_t bytes[] = {0x13, 0x88, 0x00, 0x35, 0x00, 0x0c, 0x12, 0x34,
@@ -311,6 +381,27 @@ void test_udp_header_parser_checks_lengths(void)
   malformed[5] = 7;
   TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID,
                         parse_udp_header(malformed, sizeof(malformed), sizeof(malformed), &header));
+}
+
+void test_udp_header_parser_rejects_each_malformed_header_case(void)
+{
+  const uint8_t valid[] = {0, 1, 0, 2, 0, 8, 0, 1};
+  UdpHeader header;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_TOO_SHORT,
+                        parse_udp_header(valid, 7, sizeof(valid), &header));
+
+  uint8_t bytes[sizeof(valid)];
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[4] = 0;
+  bytes[5] = 7;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID,
+                        parse_udp_header(bytes, sizeof(bytes), sizeof(bytes), &header));
+
+  memcpy(bytes, valid, sizeof(valid));
+  bytes[4] = 0;
+  bytes[5] = 9;
+  TEST_ASSERT_EQUAL_INT(HEADER_PARSE_INVALID,
+                        parse_udp_header(bytes, sizeof(bytes), sizeof(bytes), &header));
 }
 
 void test_ipv4_transport_checksum_and_formatters(void)
@@ -407,6 +498,53 @@ static void make_udp_capture(uint8_t *bytes)
   }
 }
 
+static void write_u16_be(uint8_t *data, uint16_t value)
+{
+  data[0] = (uint8_t) (value >> 8);
+  data[1] = (uint8_t) value;
+}
+
+static size_t make_udp_ipv4_frame(uint8_t *frame, size_t ip_header_length,
+                                  uint16_t udp_length, uint16_t udp_checksum)
+{
+  memset(frame, 0, 60);
+  frame[12] = 0x08;
+  frame[13] = 0x00;
+
+  uint8_t *ip = frame + 14;
+  ip[0] = ip_header_length == 24 ? 0x46 : 0x45;
+  write_u16_be(ip + 2, (uint16_t) (ip_header_length + udp_length));
+  ip[4] = 0;
+  ip[5] = 1;
+  ip[8] = 64;
+  ip[9] = 17;
+  const uint8_t source[] = {10, 1, 2, 3};
+  const uint8_t destination[] = {8, 8, 8, 8};
+  memcpy(ip + 12, source, sizeof(source));
+  memcpy(ip + 16, destination, sizeof(destination));
+  const uint16_t ip_checksum = internet_checksum(ip, ip_header_length);
+  write_u16_be(ip + 10, ip_checksum);
+
+  uint8_t *udp = ip + ip_header_length;
+  write_u16_be(udp, 1234);
+  write_u16_be(udp + 2, 53);
+  write_u16_be(udp + 4, udp_length);
+  write_u16_be(udp + 6, udp_checksum);
+  return 14 + ip_header_length + 8;
+}
+
+static size_t make_single_frame_capture(uint8_t *capture, const uint8_t *frame,
+                                        size_t captured_length, uint32_t original_length)
+{
+  make_pcap_header(capture, true);
+  write_u32_le(capture + 24, 10);
+  write_u32_le(capture + 28, 500);
+  write_u32_le(capture + 32, (uint32_t) captured_length);
+  write_u32_le(capture + 36, original_length);
+  memcpy(capture + 40, frame, captured_length);
+  return 40 + captured_length;
+}
+
 static void read_stream(FILE *stream, char *buffer, size_t buffer_length)
 {
   TEST_ASSERT_NOT_NULL(stream);
@@ -415,6 +553,90 @@ static void read_stream(FILE *stream, char *buffer, size_t buffer_length)
   TEST_ASSERT_EQUAL_INT(0, fseek(stream, 0, SEEK_SET));
   const size_t count = fread(buffer, 1, buffer_length - 1, stream);
   buffer[count] = '\0';
+}
+
+void test_report_capture_uses_ipv4_options_for_transport_offset(void)
+{
+  uint8_t frame[60];
+  const size_t frame_length = make_udp_ipv4_frame(frame, 24, 8, 0);
+  uint8_t capture[100];
+  const size_t capture_length = make_single_frame_capture(capture, frame, frame_length,
+                                                          (uint32_t) frame_length);
+  FILE *output = tmpfile();
+  FILE *errors = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_NOT_NULL(errors);
+  TEST_ASSERT_EQUAL_INT(0, report_capture(capture, capture_length, false, output, errors));
+
+  char result[512];
+  read_stream(output, result, sizeof(result));
+  TEST_ASSERT_EQUAL_STRING(
+    "1 0.000000 UDP 10.1.2.3:1234 > 8.8.8.8:53 len=0 cksum=none\n"
+    "\n"
+    "UDP 10.1.2.3:1234 <> 8.8.8.8:53 packets=1 bytes=46\n",
+    result);
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+  TEST_ASSERT_EQUAL_INT(0, fclose(errors));
+}
+
+void test_report_capture_ignores_padding_and_accepts_snaplen_cutoff(void)
+{
+  uint8_t frame[60];
+  (void) make_udp_ipv4_frame(frame, 20, 8, 0);
+  uint8_t padded_capture[100];
+  const size_t padded_length = make_single_frame_capture(padded_capture, frame, 60, 60);
+  FILE *output = tmpfile();
+  FILE *errors = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_NOT_NULL(errors);
+  TEST_ASSERT_EQUAL_INT(0, report_capture(padded_capture, padded_length, false, output, errors));
+
+  char result[512];
+  read_stream(output, result, sizeof(result));
+  TEST_ASSERT_EQUAL_STRING(
+    "1 0.000000 UDP 10.1.2.3:1234 > 8.8.8.8:53 len=0 cksum=none\n"
+    "\n"
+    "UDP 10.1.2.3:1234 <> 8.8.8.8:53 packets=1 bytes=60\n",
+    result);
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+
+  const size_t truncated_frame_length = make_udp_ipv4_frame(frame, 20, 16, 0x1234);
+  uint8_t snaplen_capture[100];
+  const size_t snaplen_length = make_single_frame_capture(snaplen_capture, frame,
+                                                          truncated_frame_length, 60);
+  output = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_EQUAL_INT(0, report_capture(snaplen_capture, snaplen_length, false, output, errors));
+  read_stream(output, result, sizeof(result));
+  TEST_ASSERT_EQUAL_STRING(
+    "1 0.000000 UDP 10.1.2.3:1234 > 8.8.8.8:53 len=8 cksum=partial\n"
+    "\n"
+    "UDP 10.1.2.3:1234 <> 8.8.8.8:53 packets=1 bytes=60\n",
+    result);
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+  TEST_ASSERT_EQUAL_INT(0, fclose(errors));
+}
+
+void test_report_capture_rejects_ipv4_length_past_uncropped_frame(void)
+{
+  uint8_t frame[60];
+  const size_t frame_length = make_udp_ipv4_frame(frame, 20, 16, 0x1234);
+  uint8_t capture[100];
+  const size_t capture_length = make_single_frame_capture(capture, frame, frame_length,
+                                                          (uint32_t) frame_length);
+  FILE *output = tmpfile();
+  FILE *errors = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_NOT_NULL(errors);
+  TEST_ASSERT_EQUAL_INT(0, report_capture(capture, capture_length, false, output, errors));
+
+  char result[256];
+  read_stream(output, result, sizeof(result));
+  TEST_ASSERT_EQUAL_STRING("1 0.000000 malformed IPv4\n\n", result);
+  read_stream(errors, result, sizeof(result));
+  TEST_ASSERT_EQUAL_STRING("", result);
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+  TEST_ASSERT_EQUAL_INT(0, fclose(errors));
 }
 
 void test_report_capture_prints_frames_and_directionless_flow(void)
@@ -581,11 +803,18 @@ int main(void) {
   RUN_TEST(test_pcap_reader_reports_invalid_record_lengths);
   RUN_TEST(test_ethernet_header_parser);
   RUN_TEST(test_arp_header_parser_checks_ipv4_ethernet_format);
+  RUN_TEST(test_arp_header_parser_rejects_each_invalid_format_field);
   RUN_TEST(test_ipv4_header_parser_checks_header_lengths);
+  RUN_TEST(test_ipv4_header_parser_rejects_each_malformed_header_case);
   RUN_TEST(test_internet_checksum_handles_odd_length);
   RUN_TEST(test_tcp_header_parser_checks_data_offset);
+  RUN_TEST(test_tcp_header_parser_rejects_each_malformed_header_case);
   RUN_TEST(test_udp_header_parser_checks_lengths);
+  RUN_TEST(test_udp_header_parser_rejects_each_malformed_header_case);
   RUN_TEST(test_ipv4_transport_checksum_and_formatters);
+  RUN_TEST(test_report_capture_uses_ipv4_options_for_transport_offset);
+  RUN_TEST(test_report_capture_ignores_padding_and_accepts_snaplen_cutoff);
+  RUN_TEST(test_report_capture_rejects_ipv4_length_past_uncropped_frame);
   RUN_TEST(test_report_capture_prints_frames_and_directionless_flow);
   RUN_TEST(test_report_capture_summary_only_and_bad_record);
   RUN_TEST(test_report_capture_matches_malformed_reference);
