@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 #include "harness/unity.h"
 #include "../src/lab.h"
 #include "../src/headers.h"
@@ -508,6 +509,68 @@ void test_report_capture_matches_malformed_reference(void)
   free(capture);
 }
 
+void test_report_capture_handles_supplied_capture_variants(void)
+{
+  size_t little_length = 0;
+  uint8_t *little_capture = read_file_bytes("p4-captures/day-in-the-life.pcap", &little_length);
+  TEST_ASSERT_NOT_NULL(little_capture);
+  size_t big_length = 0;
+  uint8_t *big_capture = read_file_bytes("p4-captures/day-in-the-life-be.pcap", &big_length);
+  TEST_ASSERT_NOT_NULL(big_capture);
+
+  FILE *output = tmpfile();
+  FILE *errors = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_NOT_NULL(errors);
+  TEST_ASSERT_EQUAL_INT(0, report_capture(little_capture, little_length, false, output, errors));
+  char little_report[8192];
+  read_stream(output, little_report, sizeof(little_report));
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+
+  output = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_EQUAL_INT(0, report_capture(big_capture, big_length, false, output, errors));
+  char big_report[8192];
+  read_stream(output, big_report, sizeof(big_report));
+  TEST_ASSERT_EQUAL_STRING(little_report, big_report);
+  TEST_ASSERT_NOT_NULL(strstr(little_report,
+                              "TCP 68.85.2.101:49152 <> 64.233.169.105:80 packets=13 bytes=4403\n"));
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+  free(big_capture);
+  free(little_capture);
+
+  size_t snaplen_length = 0;
+  uint8_t *snaplen_capture = read_file_bytes("p4-captures/snaplen.pcap", &snaplen_length);
+  TEST_ASSERT_NOT_NULL(snaplen_capture);
+  output = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_EQUAL_INT(0, report_capture(snaplen_capture, snaplen_length, false, output, errors));
+  char snaplen_report[8192];
+  read_stream(output, snaplen_report, sizeof(snaplen_report));
+  TEST_ASSERT_NOT_NULL(strstr(snaplen_report, "cksum=partial"));
+  TEST_ASSERT_NOT_NULL(strstr(snaplen_report,
+                              "TCP 68.85.2.101:49152 <> 64.233.169.105:80 packets=13 bytes=4403\n"));
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+  free(snaplen_capture);
+
+  size_t truncated_length = 0;
+  uint8_t *truncated_capture = read_file_bytes("p4-captures/truncated.pcap", &truncated_length);
+  TEST_ASSERT_NOT_NULL(truncated_capture);
+  output = tmpfile();
+  TEST_ASSERT_NOT_NULL(output);
+  TEST_ASSERT_EQUAL_INT(2, report_capture(truncated_capture, truncated_length, false, output, errors));
+  char truncated_report[8192];
+  read_stream(output, truncated_report, sizeof(truncated_report));
+  TEST_ASSERT_NOT_NULL(strstr(truncated_report, "12 0.068512 TCP "));
+  TEST_ASSERT_NULL(strstr(truncated_report, "13 "));
+  TEST_ASSERT_NULL(strstr(truncated_report, "\n\n"));
+  read_stream(errors, truncated_report, sizeof(truncated_report));
+  TEST_ASSERT_EQUAL_STRING("pcap error at frame 13: truncated record data\n", truncated_report);
+  TEST_ASSERT_EQUAL_INT(0, fclose(output));
+  TEST_ASSERT_EQUAL_INT(0, fclose(errors));
+  free(truncated_capture);
+}
+
 int main(void) {
   UNITY_BEGIN();
   RUN_TEST(test_get_greeting);
@@ -526,5 +589,6 @@ int main(void) {
   RUN_TEST(test_report_capture_prints_frames_and_directionless_flow);
   RUN_TEST(test_report_capture_summary_only_and_bad_record);
   RUN_TEST(test_report_capture_matches_malformed_reference);
+  RUN_TEST(test_report_capture_handles_supplied_capture_variants);
   return UNITY_END();
 }
