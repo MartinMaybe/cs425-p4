@@ -26,6 +26,21 @@ typedef struct
   size_t capacity;
 } FlowTable;
 
+#ifdef TEST
+static bool fail_next_flow_allocation;
+static bool overflow_next_flow_capacity;
+
+void decode_test_fail_next_flow_allocation(void)
+{
+  fail_next_flow_allocation = true;
+}
+
+void decode_test_overflow_next_flow_capacity(void)
+{
+  overflow_next_flow_capacity = true;
+}
+#endif
+
 static int format_line(char *line, size_t length, const char *format, ...)
   __attribute__((format(printf, 3, 4)));
 
@@ -60,6 +75,15 @@ static int update_flow(FlowTable *flows, uint8_t protocol,
     }
   }
 
+#ifdef TEST
+  if (overflow_next_flow_capacity)
+  {
+    flows->count = SIZE_MAX;
+    flows->capacity = SIZE_MAX;
+    overflow_next_flow_capacity = false;
+  }
+#endif
+
   if (flows->count == flows->capacity)
   {
     const size_t new_capacity = flows->capacity == 0 ? 8 : flows->capacity * 2;
@@ -67,7 +91,18 @@ static int update_flow(FlowTable *flows, uint8_t protocol,
     {
       return 0;
     }
-    Flow *new_items = realloc(flows->items, new_capacity * sizeof(*flows->items));
+    Flow *new_items;
+#ifdef TEST
+    if (fail_next_flow_allocation)
+    {
+      fail_next_flow_allocation = false;
+      new_items = NULL;
+    }
+    else
+#endif
+    {
+      new_items = realloc(flows->items, new_capacity * sizeof(*flows->items));
+    }
     if (new_items == NULL)
     {
       return 0;
@@ -108,12 +143,9 @@ static int decode_frame(const PcapRecord *record, FlowTable *flows,
     char sender_ip[16];
     char target_ip[16];
     char sender_mac[18];
-    if (format_ipv4_address(arp.sender_ip, sender_ip, sizeof(sender_ip)) == 0
-        || format_ipv4_address(arp.target_ip, target_ip, sizeof(target_ip)) == 0
-        || format_mac_address(arp.sender_mac, sender_mac, sizeof(sender_mac)) == 0)
-    {
-      return 0;
-    }
+    (void) format_ipv4_address(arp.sender_ip, sender_ip, sizeof(sender_ip));
+    (void) format_ipv4_address(arp.target_ip, target_ip, sizeof(target_ip));
+    (void) format_mac_address(arp.sender_mac, sender_mac, sizeof(sender_mac));
     if (arp.opcode == 1)
     {
       return format_line(line, line_length, "ARP request who-has %s tell %s",
@@ -141,11 +173,8 @@ static int decode_frame(const PcapRecord *record, FlowTable *flows,
 
   char source_ip[16];
   char destination_ip[16];
-  if (format_ipv4_address(ip.source, source_ip, sizeof(source_ip)) == 0
-      || format_ipv4_address(ip.destination, destination_ip, sizeof(destination_ip)) == 0)
-  {
-    return 0;
-  }
+  (void) format_ipv4_address(ip.source, source_ip, sizeof(source_ip));
+  (void) format_ipv4_address(ip.destination, destination_ip, sizeof(destination_ip));
 
   const size_t ip_header_length = ip.header_length;
   const size_t ip_payload_length = (size_t) ip.total_length - ip_header_length;
@@ -191,10 +220,7 @@ static int decode_frame(const PcapRecord *record, FlowTable *flows,
                                       transport, ip_payload_length)
       : -1;
     char flags[9];
-    if (format_tcp_flags(tcp.flags, flags, sizeof(flags)) == 0)
-    {
-      return 0;
-    }
+    (void) format_tcp_flags(tcp.flags, flags, sizeof(flags));
     if (update_flow(flows, ip.protocol, ip.source, tcp.source_port,
                     ip.destination, tcp.destination_port, record->original_length) == 0)
     {
@@ -258,15 +284,19 @@ static const char *pcap_error_message(PcapError error)
   return "unknown pcap error";
 }
 
+#ifdef TEST
+const char *decode_test_pcap_error_message(int error)
+{
+  return pcap_error_message((PcapError) error);
+}
+#endif
+
 static int print_flow(FILE *output, const Flow *flow)
 {
   char address_a[16];
   char address_b[16];
-  if (format_ipv4_address(flow->address_a, address_a, sizeof(address_a)) == 0
-      || format_ipv4_address(flow->address_b, address_b, sizeof(address_b)) == 0)
-  {
-    return 0;
-  }
+  (void) format_ipv4_address(flow->address_a, address_a, sizeof(address_a));
+  (void) format_ipv4_address(flow->address_b, address_b, sizeof(address_b));
   const char *protocol = flow->protocol == 6 ? "TCP" : "UDP";
   return fprintf(output, "%s %s:%u <> %s:%u packets=%" PRIu64 " bytes=%" PRIu64 "\n",
                  protocol, address_a, (unsigned int) flow->port_a,
